@@ -10,13 +10,20 @@ export async function connectArduino() {
     );
   }
 
+  if (port) {
+    throw new Error("Arduino is already connected.");
+  }
+
   port = await navigator.serial.requestPort();
 
-  await port.open({ baudRate: 9600 });
-
-  writer = port.writable.getWriter();
-
-  return true;
+  try {
+    await port.open({ baudRate: 9600 });
+    writer = port.writable.getWriter();
+    return true;
+  } catch (error) {
+    port = null;
+    throw error;
+  }
 }
 
 // Send a command to Arduino
@@ -25,8 +32,11 @@ export async function sendArduinoCommand(command) {
     throw new Error("Arduino is not connected.");
   }
 
-  const encoder = new TextEncoder();
+  if (!["A", "R", "X"].includes(command)) {
+    throw new Error("Invalid Arduino command.");
+  }
 
+  const encoder = new TextEncoder();
   await writer.write(encoder.encode(command));
 }
 

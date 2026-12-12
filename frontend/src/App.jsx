@@ -1,6 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { checkDFA } from "./dfa";
-import { connectArduino, disconnectArduino } from "./serial";
+import {
+  connectArduino,
+  disconnectArduino,
+  sendArduinoCommand,
+} from "./serial";
 
 const PRIMARY = "#AB7083";
 const HOVER = "#956477";
@@ -267,6 +271,9 @@ function App() {
   const [stepIndex, setStepIndex] = useState(0);
   const [isAnimating, setIsAnimating] = useState(false);
 
+  // Prevent duplicate Arduino commands
+  const commandSent = useRef(false);
+
   // Arduino connection states
   const [isConnected, setIsConnected] = useState(false);
   const [connectionError, setConnectionError] = useState("");
@@ -308,8 +315,34 @@ function App() {
     if (!isAnimating || trace.length === 0) return;
 
     if (stepIndex >= trace.length - 1) {
-      setResult(checkDFA(input));
+      const output = checkDFA(input);
+
+      setResult(output);
       setIsAnimating(false);
+
+      // Send Arduino command only once
+      if (!commandSent.current) {
+        commandSent.current = true;
+
+        if (isConnected) {
+          sendArduinoCommand(output.accepted ? "A" : "R").catch(
+            async (error) => {
+              setConnectionError(
+                error.message || "Failed to send Arduino command.",
+              );
+
+              try {
+                await disconnectArduino();
+              } catch {
+                // Ignore cleanup errors
+              }
+
+              setIsConnected(false);
+            },
+          );
+        }
+      }
+
       return;
     }
 
@@ -318,8 +351,9 @@ function App() {
     }, 800);
 
     return () => clearTimeout(timer);
-  }, [isAnimating, stepIndex, trace, input]);
+  }, [isAnimating, stepIndex, trace, input, isConnected]);
 
+  // Check binary string
   function handleCheck() {
     if (input.length === 0) {
       setResult({
@@ -339,13 +373,32 @@ function App() {
       return;
     }
 
+    commandSent.current = false;
+
     setResult(null);
     setTrace(generateTrace(input));
     setStepIndex(0);
     setIsAnimating(true);
   }
 
+  // Reset application and Arduino LEDs
   function handleReset() {
+    if (isConnected) {
+      sendArduinoCommand("X").catch(async (error) => {
+        setConnectionError(error.message || "Failed to reset Arduino LEDs.");
+
+        try {
+          await disconnectArduino();
+        } catch {
+          // Ignore cleanup errors
+        }
+
+        setIsConnected(false);
+      });
+    }
+
+    commandSent.current = false;
+
     setInput("");
     setResult(null);
     setTrace([]);
